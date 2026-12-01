@@ -17,6 +17,7 @@ import ImageUpload from '@/components/ImageUpload'
 import PackagePaymentControls from '@/components/PackagePaymentControls'
 import { maskPhone, getWhatsAppLink } from '@/utils/mask'
 import BookingModal from '@/components/BookingModal'
+import EditAppointmentModal from '@/components/EditAppointmentModal'
 
 // Interfaces
 interface Pet {
@@ -1026,6 +1027,23 @@ function PetsContent() {
     const [crecheHistory, setCrecheHistory] = useState<any[]>([])
     const [hotelHistory, setHotelHistory] = useState<any[]>([])
     const [bathHistory, setBathHistory] = useState<any[]>([])
+    const [editingHistoryAppointment, setEditingHistoryAppointment] = useState<{
+        appt: any
+        category: 'Banho e Tosa' | 'Creche' | 'Hospedagem'
+    } | null>(null)
+
+    const formatDateOnlyBR = (dateStr?: string | null) => {
+        if (!dateStr) return '-'
+        const normalized = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T12:00:00` : dateStr
+        const d = new Date(normalized)
+        return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('pt-BR')
+    }
+
+    const formatDateTimeBR = (iso?: string | null) => {
+        if (!iso) return ''
+        const d = new Date(iso)
+        return isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+    }
     const [petshopHistory, setPetshopHistory] = useState<any[]>([])
     const [petshopProducts, setPetshopProducts] = useState<Array<{ id: string; name: string; category: string; price: number; stock_quantity: number }>>([])
     const [showPetshopSaleForm, setShowPetshopSaleForm] = useState(false)
@@ -1399,6 +1417,7 @@ function PetsContent() {
         setIsEditingAssessment(false)
         setShowPetshopSaleForm(false)
         setPetshopProductSearch('')
+        setEditingHistoryAppointment(null)
         setAccordions({
             details: false,
             bathGrooming: false,
@@ -2754,11 +2773,37 @@ function PetsContent() {
                                                                         </div>
                                                                     );
                                                                 })()}
-                                                                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                                                                     <span style={{ fontWeight: 600 }}>{new Date(appt.scheduled_at).toLocaleDateString('pt-BR')}</span>
-                                                                    <span style={{ fontSize: '0.85rem' }}>{appt.status}</span>
+                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                                        <span style={{ fontSize: '0.85rem' }}>
+                                                                            {appt.status === 'done' || appt.status === 'completed' ? '✅ Realizado' : appt.status === 'in_progress' ? '🟢 Em Atendimento' : appt.status === 'no_show' ? '❌ Falta' : '📅 Pendente'}
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setEditingHistoryAppointment({ appt, category: 'Banho e Tosa' })}
+                                                                            style={{
+                                                                                padding: '2px 8px',
+                                                                                borderRadius: '4px',
+                                                                                border: '1px solid rgba(148, 163, 184, 0.35)',
+                                                                                background: 'rgba(255, 255, 255, 0.06)',
+                                                                                color: '#e2e8f0',
+                                                                                fontSize: '0.75rem',
+                                                                                cursor: 'pointer'
+                                                                            }}
+                                                                        >
+                                                                            ✏️ Editar
+                                                                        </button>
+                                                                    </div>
                                                                 </div>
                                                                 <div style={{ fontSize: '0.85rem', color: '#64748b' }}>{new Date(appt.scheduled_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} • {appt.services?.name}</div>
+                                                                {(appt.actual_check_in || appt.actual_check_out) && (
+                                                                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                                                                        {appt.actual_check_in && <span>Check-in: {formatDateTimeBR(appt.actual_check_in)}</span>}
+                                                                        {appt.actual_check_in && appt.actual_check_out && <span> • </span>}
+                                                                        {appt.actual_check_out && <span>Check-out: {formatDateTimeBR(appt.actual_check_out)}</span>}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         ))}
                                                     </div>
@@ -3659,11 +3704,35 @@ function PetsContent() {
                                                                         </div>
                                                                     );
                                                                 })()}
-                                                                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                                                                     <span style={{ fontWeight: 600 }}>{new Date(appt.scheduled_at).toLocaleDateString('pt-BR')}</span>
-                                                                    <span style={{ fontSize: '0.85rem', color: appt.status === 'no_show' ? '#EF4444' : 'inherit' }}>{appt.status === 'no_show' ? '❌ Falta' : (appt.status === 'done' ? '✅ Realizado' : (appt.status === 'pending' ? '📅 Pendente' : appt.status))}</span>
+                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                                        <span style={{ fontSize: '0.85rem', color: appt.status === 'no_show' ? '#EF4444' : 'inherit' }}>{appt.status === 'no_show' ? '❌ Falta' : (appt.status === 'done' || appt.status === 'completed' ? '✅ Realizado' : (appt.status === 'in_progress' ? '🟢 Na Creche' : (appt.status === 'pending' ? '📅 Pendente' : appt.status)))}</span>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setEditingHistoryAppointment({ appt, category: 'Creche' })}
+                                                                            style={{
+                                                                                padding: '2px 8px',
+                                                                                borderRadius: '4px',
+                                                                                border: '1px solid rgba(148, 163, 184, 0.35)',
+                                                                                background: 'rgba(255, 255, 255, 0.06)',
+                                                                                color: '#e2e8f0',
+                                                                                fontSize: '0.75rem',
+                                                                                cursor: 'pointer'
+                                                                            }}
+                                                                        >
+                                                                            ✏️ Editar
+                                                                        </button>
+                                                                    </div>
                                                                 </div>
-                                                                <div style={{ fontSize: '0.85rem', color: '#64748b' }}>{new Date(appt.scheduled_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
+                                                                <div style={{ fontSize: '0.85rem', color: '#64748b' }}>{new Date(appt.scheduled_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} • {appt.services?.name}</div>
+                                                                {(appt.actual_check_in || appt.actual_check_out) && (
+                                                                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                                                                        {appt.actual_check_in && <span>Check-in: {formatDateTimeBR(appt.actual_check_in)}</span>}
+                                                                        {appt.actual_check_in && appt.actual_check_out && <span> • </span>}
+                                                                        {appt.actual_check_out && <span>Check-out: {formatDateTimeBR(appt.actual_check_out)}</span>}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         ))}
                                                     </div>
@@ -3746,16 +3815,42 @@ function PetsContent() {
                                                                             </div>
                                                                         );
                                                                     })()}
-                                                                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                                                                         <span style={{ fontWeight: 600 }}>
                                                                             {isMultiDay 
-                                                                                ? `${new Date(appt.check_in_date).toLocaleDateString('pt-BR')} até ${new Date(appt.check_out_date).toLocaleDateString('pt-BR')}`
-                                                                                : new Date(appt.scheduled_at).toLocaleDateString('pt-BR')
+                                                                                ? `${formatDateOnlyBR(appt.check_in_date)} até ${formatDateOnlyBR(appt.check_out_date)}`
+                                                                                : (appt.check_in_date ? formatDateOnlyBR(appt.check_in_date) : new Date(appt.scheduled_at).toLocaleDateString('pt-BR'))
                                                                             }
                                                                         </span>
-                                                                        <span style={{ fontSize: '0.85rem' }}>{appt.status}</span>
+                                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                                            <span style={{ fontSize: '0.85rem' }}>
+                                                                                {appt.status === 'done' || appt.status === 'completed' ? '✅ Realizado' : appt.status === 'in_progress' ? '🏠 Hospedado' : appt.status === 'no_show' ? '❌ Falta' : '📅 Pendente'}
+                                                                            </span>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setEditingHistoryAppointment({ appt, category: 'Hospedagem' })}
+                                                                                style={{
+                                                                                    padding: '2px 8px',
+                                                                                    borderRadius: '4px',
+                                                                                    border: '1px solid rgba(148, 163, 184, 0.35)',
+                                                                                    background: 'rgba(255, 255, 255, 0.06)',
+                                                                                    color: '#e2e8f0',
+                                                                                    fontSize: '0.75rem',
+                                                                                    cursor: 'pointer'
+                                                                                }}
+                                                                            >
+                                                                                ✏️ Editar
+                                                                            </button>
+                                                                        </div>
                                                                     </div>
                                                                     <div style={{ fontSize: '0.85rem', color: '#64748b' }}>{appt.services?.name}</div>
+                                                                    {(appt.actual_check_in || appt.actual_check_out) && (
+                                                                        <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+                                                                            {appt.actual_check_in && <span>Check-in Real: {formatDateTimeBR(appt.actual_check_in)}</span>}
+                                                                            {appt.actual_check_in && appt.actual_check_out && <span> • </span>}
+                                                                            {appt.actual_check_out && <span>Check-out Real: {formatDateTimeBR(appt.actual_check_out)}</span>}
+                                                                        </div>
+                                                                    )}
                                                                 </div>
                                                             );
                                                         })}
@@ -4691,6 +4786,24 @@ function PetsContent() {
                         </div>
                     </div>
                 </div>
+            )}
+            {editingHistoryAppointment && selectedPet && (
+                <EditAppointmentModal
+                    appointment={{
+                        ...editingHistoryAppointment.appt,
+                        pet_id: editingHistoryAppointment.appt.pet_id || selectedPet.id,
+                        pets: { name: selectedPet.name }
+                    }}
+                    onClose={() => setEditingHistoryAppointment(null)}
+                    onSave={async () => {
+                        const cat = editingHistoryAppointment.category
+                        const updated = await getPetAppointments(selectedPet.id, cat)
+                        if (cat === 'Banho e Tosa') setBathHistory(updated)
+                        else if (cat === 'Creche') setCrecheHistory(updated)
+                        else if (cat === 'Hospedagem') setHotelHistory(updated)
+                        setEditingHistoryAppointment(null)
+                    }}
+                />
             )}
         </div>
     )

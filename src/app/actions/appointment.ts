@@ -758,6 +758,7 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
     revalidatePath('/owner/banho-tosa')
     revalidatePath('/owner/hospedagem')
     revalidatePath('/owner/creche')
+    revalidatePath('/owner/pets')
     return { message: 'Agendamento atualizado com sucesso!', success: true }
 }
 
@@ -799,7 +800,9 @@ export async function getPetAppointmentsByCategory(petId: string, category: stri
     const { data } = await supabase
         .from('appointments')
         .select(`
-            id, scheduled_at, status, check_in_date, check_out_date,
+            id, pet_id, service_id, scheduled_at, status, notes,
+            check_in_date, check_out_date, actual_check_in, actual_check_out,
+            has_taxi, taxi_fee, has_extras, extras_fee, extras,
             package_credit_id, package_usage_index,
             package_credits (
                 total_quantity,
@@ -820,7 +823,7 @@ export async function getPetAppointmentsByCategory(petId: string, category: stri
         .eq('org_id', profile.org_id)
         .eq('services.service_categories.name', category)
         .order('scheduled_at', { ascending: false })
-        .limit(10)
+        .limit(25)
 
     return data || []
 }
