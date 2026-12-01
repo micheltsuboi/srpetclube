@@ -544,6 +544,9 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
     const notes = formData.get('notes') as string
     const checkInDate = formData.get('checkInDate') as string
     const checkOutDate = formData.get('checkOutDate') as string
+    const editActualCheckInOut = formData.get('editActualCheckInOut') === 'true'
+    const rawActualCheckIn = ((formData.get('actualCheckIn') as string) || '').trim()
+    const rawActualCheckOut = ((formData.get('actualCheckOut') as string) || '').trim()
     const rawTaxiFee = parseFloat(formData.get('taxiFee') as string || '0')
     const hasTaxi = formData.get('hasTaxi') === 'true' || rawTaxiFee > 0
     const taxiFee = rawTaxiFee
@@ -566,7 +569,7 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
     // 1. Fetch current appointment to get pet_id and package link
     const { data: currentAppt } = await supabase
         .from('appointments')
-        .select('pet_id, service_id, package_credit_id, package_slot_id, payment_status, has_extras, extras_fee, discount_percent, discount, check_in_date, check_out_date')
+        .select('pet_id, service_id, status, package_credit_id, package_slot_id, payment_status, has_taxi, taxi_fee, has_extras, extras_fee, calculated_price, final_price, discount_percent, discount, check_in_date, check_out_date, actual_check_in, actual_check_out')
         .eq('id', id)
         .single()
 
@@ -590,6 +593,33 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
     }
 
     const isActuallyHospedagem = (serviceData as any)?.service_categories?.name === 'Hospedagem';
+
+    let parsedActualCheckIn: string | null = null
+    let parsedActualCheckOut: string | null = null
+    if (editActualCheckInOut) {
+        const parseLocalDateTime = (raw: string): string | null => {
+            if (!raw) return null
+            const normalized = raw.length === 16 ? `${raw}:00` : raw
+            const withOffset = /(Z|[+-]\d{2}:\d{2})$/.test(normalized) ? normalized : `${normalized}-03:00`
+            const parsed = new Date(withOffset)
+            if (isNaN(parsed.getTime())) {
+                throw new Error('INVALID_DATETIME')
+            }
+            return parsed.toISOString()
+        }
+        try {
+            parsedActualCheckIn = parseLocalDateTime(rawActualCheckIn)
+            parsedActualCheckOut = parseLocalDateTime(rawActualCheckOut)
+        } catch {
+            return { message: 'Data/hora de check-in ou check-out inválida.', success: false }
+        }
+        if (parsedActualCheckOut && !parsedActualCheckIn) {
+            return { message: 'Informe o check-in real antes de registrar o check-out real.', success: false }
+        }
+        if (parsedActualCheckIn && parsedActualCheckOut && new Date(parsedActualCheckOut) < new Date(parsedActualCheckIn)) {
+            return { message: 'O check-out real não pode ser anterior ao check-in real.', success: false }
+        }
+    }
 
     // 3. Recalculate price if service changed OR just for safety
     let calculatedPrice = serviceData?.base_price || 0
@@ -621,6 +651,13 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
 
     // Preserve existing discount when keeping the same service (e.g., adding Day Use/extra to discounted Hospedagem)
     const serviceChanged = currentAppt.service_id !== serviceId
+    const datesChanged = isActuallyHospedagem && (
+        (checkInDate || null) !== (currentAppt.check_in_date || null) ||
+        (checkOutDate || null) !== (currentAppt.check_out_date || null)
+    )
+    const taxiChanged = Boolean(hasTaxi) !== Boolean(currentAppt.has_taxi) || Number(taxiFee || 0) !== Number(currentAppt.taxi_fee || 0)
+    const extrasChanged = Number(extrasFee || 0) !== Number(currentAppt.extras_fee || 0)
+
     const preservedDiscountPercent = (!serviceChanged && !isPackageAppt)
         ? (Number(currentAppt.discount_percent) || 0)
         : 0
@@ -630,10 +667,6 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
         if (storedDiscount > 0 && preservedDiscountPercent === 0) {
             preservedDiscount = Math.min(calculatedPrice, storedDiscount)
         } else if (preservedDiscountPercent > 0) {
-            const datesChanged = isActuallyHospedagem && (
-                (checkInDate || null) !== (currentAppt.check_in_date || null) ||
-                (checkOutDate || null) !== (currentAppt.check_out_date || null)
-            )
             preservedDiscount = (!datesChanged && storedDiscount > 0)
                 ? Math.min(calculatedPrice, storedDiscount)
                 : Number(((calculatedPrice * preservedDiscountPercent) / 100).toFixed(2))
@@ -643,6 +676,8 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
     const finalPriceToCharge = isPackageAppt
         ? ((hasTaxi ? taxiFee : 0) + extrasFee)
         : Number((discountedServicePrice + (hasTaxi ? taxiFee : 0) + extrasFee).toFixed(2))
+
+    const preservePaidFinancials = currentAppt.payment_status === 'paid' && !serviceChanged && !datesChanged && !taxiChanged && !extrasChanged
 
     const updateData: any = {
         service_id: serviceId,
@@ -654,10 +689,26 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
         has_extras: hasExtras,
         extras_fee: extrasFee,
         extras: extrasList,
-        calculated_price: finalCalcPrice,
-        final_price: finalPriceToCharge,
-        discount_percent: preservedDiscountPercent,
-        discount: preservedDiscount
+        calculated_price: preservePaidFinancials ? currentAppt.calculated_price : finalCalcPrice,
+        final_price: preservePaidFinancials ? currentAppt.final_price : finalPriceToCharge,
+        discount_percent: preservePaidFinancials ? currentAppt.discount_percent : preservedDiscountPercent,
+        discount: preservePaidFinancials ? currentAppt.discount : preservedDiscount
+    }
+
+    if (editActualCheckInOut) {
+        updateData.actual_check_in = parsedActualCheckIn
+        updateData.actual_check_out = parsedActualCheckOut
+
+        const nonSyncableStatuses = ['canceled', 'cancelled', 'no_show']
+        if (!nonSyncableStatuses.includes(currentAppt.status || '')) {
+            if (parsedActualCheckOut) {
+                updateData.status = 'done'
+            } else if (parsedActualCheckIn) {
+                updateData.status = 'in_progress'
+            } else if (['in_progress', 'done', 'completed'].includes(currentAppt.status || '')) {
+                updateData.status = 'pending'
+            }
+        }
     }
 
     // Se o serviço tiver extras ou taxas a cobrar, NÃO pode ficar como pago automaticamente!
@@ -689,6 +740,16 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
         .eq('id', id)
 
     if (error) return { message: error.message, success: false }
+
+    if (updateData.status === 'done' && currentAppt.status !== 'done' && currentAppt.status !== 'completed') {
+        try {
+            await supabase.rpc('complete_package_slot', {
+                p_appointment_id: id
+            })
+        } catch (slotErr) {
+            console.warn('[updateAppointment] Slot update failed (non-critical):', slotErr)
+        }
+    }
 
     // Sincronizar índices do pacote para este pet
     await fixPackageUsageIndices(currentAppt.pet_id)

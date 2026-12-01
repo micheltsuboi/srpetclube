@@ -533,51 +533,49 @@ export default function BanhoTosaPage() {
                                         >
                                             🖨️
                                         </button>
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation()
+                                                setEditingAppointment(appt)
+                                            }}
+                                            title="Editar Agendamento"
+                                            style={{
+                                                background: 'rgba(255,255,255,0.1)',
+                                                border: 'none',
+                                                borderRadius: '50%',
+                                                width: '32px',
+                                                height: '32px',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                fontSize: '1rem'
+                                            }}
+                                        >
+                                            ✏️
+                                        </button>
                                         {viewMode === 'active' && (
-                                            <>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation()
-                                                        setEditingAppointment(appt)
-                                                    }}
-                                                    title="Editar Agendamento"
-                                                    style={{
-                                                        background: 'rgba(255,255,255,0.1)',
-                                                        border: 'none',
-                                                        borderRadius: '50%',
-                                                        width: '32px',
-                                                        height: '32px',
-                                                        cursor: 'pointer',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        fontSize: '1rem'
-                                                    }}
-                                                >
-                                                    ✏️
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation()
-                                                        handleDelete(appt.id)
-                                                    }}
-                                                    title="Excluir Agendamento"
-                                                    style={{
-                                                        background: 'rgba(239, 68, 68, 0.1)',
-                                                        border: 'none',
-                                                        borderRadius: '50%',
-                                                        width: '32px',
-                                                        height: '32px',
-                                                        cursor: 'pointer',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        fontSize: '1rem'
-                                                    }}
-                                                >
-                                                    🗑️
-                                                </button>
-                                            </>
+                                            <button
+                                                onClick={(e) => {
+                                                    e.stopPropagation()
+                                                    handleDelete(appt.id)
+                                                }}
+                                                title="Excluir Agendamento"
+                                                style={{
+                                                    background: 'rgba(239, 68, 68, 0.1)',
+                                                    border: 'none',
+                                                    borderRadius: '50%',
+                                                    width: '32px',
+                                                    height: '32px',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontSize: '1rem'
+                                                }}
+                                            >
+                                                🗑️
+                                            </button>
                                         )}
                                     </div>
                             </div>

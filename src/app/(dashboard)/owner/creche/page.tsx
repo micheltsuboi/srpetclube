@@ -398,49 +398,47 @@ export default function CrechePage() {
                                             >
                                                 🖨️ Imprimir
                                             </button>
+                                            <button
+                                                onClick={(e) => {
+                                                    e.stopPropagation()
+                                                    setEditingAppointment(appt)
+                                                }}
+                                                title="Editar"
+                                                style={{
+                                                    background: 'rgba(255,255,255,0.1)',
+                                                    border: 'none',
+                                                    borderRadius: '4px',
+                                                    padding: '4px 8px',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    fontSize: '0.9rem',
+                                                    color: '#e2e8f0'
+                                                }}
+                                            >
+                                                ✏️ Editar
+                                            </button>
                                             {viewMode === 'active' && (
-                                                <>
-                                                    <button
-                                                        onClick={(e) => {
-                                                            e.stopPropagation()
-                                                            setEditingAppointment(appt)
-                                                        }}
-                                                        title="Editar"
-                                                        style={{
-                                                            background: 'rgba(255,255,255,0.1)',
-                                                            border: 'none',
-                                                            borderRadius: '4px',
-                                                            padding: '4px 8px',
-                                                            cursor: 'pointer',
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            fontSize: '0.9rem',
-                                                            color: '#e2e8f0'
-                                                        }}
-                                                    >
-                                                        ✏️ Editar
-                                                    </button>
-                                                    <button
-                                                        onClick={(e) => {
-                                                            e.stopPropagation()
-                                                            handleDelete(appt.id)
-                                                        }}
-                                                        title="Excluir"
-                                                        style={{
-                                                            background: 'rgba(239, 68, 68, 0.15)',
-                                                            border: 'none',
-                                                            borderRadius: '4px',
-                                                            padding: '4px 8px',
-                                                            cursor: 'pointer',
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            fontSize: '0.9rem',
-                                                            color: '#fca5a5'
-                                                        }}
-                                                    >
-                                                        🗑️ Excluir
-                                                    </button>
-                                                </>
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation()
+                                                        handleDelete(appt.id)
+                                                    }}
+                                                    title="Excluir"
+                                                    style={{
+                                                        background: 'rgba(239, 68, 68, 0.15)',
+                                                        border: 'none',
+                                                        borderRadius: '4px',
+                                                        padding: '4px 8px',
+                                                        cursor: 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        fontSize: '0.9rem',
+                                                        color: '#fca5a5'
+                                                    }}
+                                                >
+                                                    🗑️ Excluir
+                                                </button>
                                             )}
                                         </div>
                                         <span className={styles.tutorName}>👤 {appt.pets?.customers?.name || 'Cliente'}</span>

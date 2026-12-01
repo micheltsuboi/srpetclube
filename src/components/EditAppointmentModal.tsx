@@ -22,15 +22,50 @@ interface Product {
     stock_quantity: number
 }
 
+function toLocalDateInput(iso?: string | null): string {
+    if (!iso) return ''
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return ''
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${y}-${m}-${day}`
+}
+
+function toLocalTimeInput(iso?: string | null): string {
+    if (!iso) return '09:00'
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return '09:00'
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    return `${hh}:${mm}`
+}
+
+function toLocalDateTimeInput(iso?: string | null): string {
+    if (!iso) return ''
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return ''
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    return `${y}-${m}-${day}T${hh}:${mm}`
+}
+
 interface EditAppointmentModalProps {
     appointment: {
         id: string
         pet_id: string
         service_id: string
         scheduled_at: string
+        status?: string | null
         notes: string | null
         check_in_date?: string | null
         check_out_date?: string | null
+        actual_check_in?: string | null
+        actual_check_out?: string | null
         has_taxi?: boolean
         taxi_fee?: number
         has_extras?: boolean
@@ -69,11 +104,13 @@ export default function EditAppointmentModal({ appointment, onClose, onSave, foc
 
     // Form State
     const [serviceId, setServiceId] = useState(appointment.service_id)
-    const [date, setDate] = useState(new Date(appointment.scheduled_at).toISOString().split('T')[0])
-    const [time, setTime] = useState(new Date(appointment.scheduled_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }).slice(0, 5))
+    const [date, setDate] = useState(() => toLocalDateInput(appointment.scheduled_at))
+    const [time, setTime] = useState(() => toLocalTimeInput(appointment.scheduled_at))
     const [notes, setNotes] = useState(appointment.notes || '')
-    const [checkInDate, setCheckInDate] = useState(appointment.check_in_date || appointment.scheduled_at.split('T')[0])
+    const [checkInDate, setCheckInDate] = useState(() => appointment.check_in_date || toLocalDateInput(appointment.scheduled_at))
     const [checkOutDate, setCheckOutDate] = useState(appointment.check_out_date || '')
+    const [actualCheckIn, setActualCheckIn] = useState(() => toLocalDateTimeInput(appointment.actual_check_in))
+    const [actualCheckOut, setActualCheckOut] = useState(() => toLocalDateTimeInput(appointment.actual_check_out))
     const [hasTaxi, setHasTaxi] = useState(appointment.has_taxi || Number(appointment.taxi_fee || 0) > 0)
     const [taxiFee, setTaxiFee] = useState(appointment.taxi_fee?.toString() || '0')
 
@@ -194,6 +231,16 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
 
     const handleSave = async (e: React.FormEvent) => {
         e.preventDefault()
+
+        if (actualCheckOut && !actualCheckIn) {
+            alert('Informe também o Check-in Real antes de registrar o Check-out Real.')
+            return
+        }
+        if (actualCheckIn && actualCheckOut && actualCheckOut < actualCheckIn) {
+            alert('O Check-out Real não pode ser anterior ao Check-in Real.')
+            return
+        }
+
         setLoading(true)
 
         const formData = new FormData()
@@ -204,6 +251,9 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
         formData.append('notes', notes)
         if (checkInDate) formData.append('checkInDate', checkInDate)
         if (checkOutDate) formData.append('checkOutDate', checkOutDate)
+        formData.append('editActualCheckInOut', 'true')
+        formData.append('actualCheckIn', actualCheckIn)
+        formData.append('actualCheckOut', actualCheckOut)
         formData.append('hasTaxi', String(hasTaxi || parseFloat(taxiFee || '0') > 0))
         formData.append('taxiFee', taxiFee)
         formData.append('extras', JSON.stringify(extrasList))
@@ -279,7 +329,7 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                     <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'white', margin: 0 }}>
                         Editar Agendamento
                     </h2>
-                    <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', fontSize: '1.5rem', cursor: 'pointer' }}>×</button>
+                    <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', fontSize: '1.5rem', cursor: 'pointer' }}>×</button>
                 </div>
 
                 <div style={{ marginBottom: '1rem', color: '#cbd5e1', fontSize: '0.9rem' }}>
@@ -327,7 +377,7 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                         {isHospedagem ? (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.9rem' }}>Check-in</label>
+                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.9rem' }}>Check-in Previsto</label>
                                     <input
                                         type="date"
                                         value={checkInDate}
@@ -339,7 +389,7 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                                     />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.9rem' }}>Check-out</label>
+                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.9rem' }}>Check-out Previsto</label>
                                     <input
                                         type="date"
                                         value={checkOutDate}
@@ -370,6 +420,69 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                                 </div>
                             </div>
                         )}
+
+                        <div style={{
+                            background: 'rgba(16, 185, 129, 0.06)',
+                            padding: '0.95rem 1rem',
+                            borderRadius: '12px',
+                            border: '1px solid rgba(16, 185, 129, 0.22)'
+                        }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', marginBottom: '0.75rem' }}>
+                                <span style={{ color: '#6ee7b7', fontWeight: 700, fontSize: '0.9rem' }}>
+                                    🕒 Registro Real (Check-in / Check-out)
+                                </span>
+                                <span style={{ fontSize: '0.75rem', color: '#cbd5e1', lineHeight: 1.35 }}>
+                                    Ajuste a data/hora real de entrada e saída do pet. Limpar o check-out reabre o atendimento em Ativos; na Hospedagem, as diárias continuam baseadas nas datas previstas.
+                                </span>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem' }}>
+                                <div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                                        <label style={{ color: '#cbd5e1', fontSize: '0.8rem', fontWeight: 600 }}>Check-in Real</label>
+                                        {actualCheckIn && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setActualCheckIn('')
+                                                    setActualCheckOut('')
+                                                }}
+                                                style={{ background: 'transparent', border: 'none', color: '#f87171', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                                            >
+                                                Limpar
+                                            </button>
+                                        )}
+                                    </div>
+                                    <input
+                                        type="datetime-local"
+                                        value={actualCheckIn}
+                                        onChange={e => setActualCheckIn(e.target.value)}
+                                        style={{ width: '100%', padding: '0.55rem 0.65rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white', fontSize: '0.85rem' }}
+                                    />
+                                </div>
+
+                                <div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                                        <label style={{ color: '#cbd5e1', fontSize: '0.8rem', fontWeight: 600 }}>Check-out Real</label>
+                                        {actualCheckOut && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setActualCheckOut('')}
+                                                style={{ background: 'transparent', border: 'none', color: '#f87171', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                                            >
+                                                Limpar
+                                            </button>
+                                        )}
+                                    </div>
+                                    <input
+                                        type="datetime-local"
+                                        value={actualCheckOut}
+                                        onChange={e => setActualCheckOut(e.target.value)}
+                                        style={{ width: '100%', padding: '0.55rem 0.65rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white', fontSize: '0.85rem' }}
+                                    />
+                                </div>
+                            </div>
+                        </div>
 
                         <div style={{ 
                             background: 'rgba(232, 130, 106, 0.05)', 
