@@ -545,7 +545,9 @@ export default function HospedagemPage() {
                                                             })()}
                                                         </>
                                                     ) : (
-                                                        <span>{checkInDate.toLocaleDateString('pt-BR')}</span>
+                                                        <span>
+                                                            {checkInDate.toLocaleDateString('pt-BR')} às {new Date(appt.scheduled_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
+                                                        </span>
                                                     )}
                                                 </div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -769,6 +771,7 @@ function NewHospedagemAppointmentModal({ onClose, onSave }: { onClose: () => voi
     // Dates
     const formatLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     const [checkInDate, setCheckInDate] = useState(() => formatLocal(new Date()))
+    const [checkInTime, setCheckInTime] = useState('09:00')
     const [checkOutDate, setCheckOutDate] = useState(() => formatLocal(new Date(Date.now() + 86400000))) // Tomorrow
 
     const [notes, setNotes] = useState('')
@@ -903,9 +906,8 @@ function NewHospedagemAppointmentModal({ onClose, onSave }: { onClose: () => voi
             formData.append('extras', JSON.stringify(extrasList))
         }
 
-        // Pass fake date/time for compatibility (will be ignored by backend for Hospedagem)
         formData.append('date', checkInDate)
-        formData.append('time', '17:00')
+        formData.append('time', checkInTime || '09:00')
 
         try {
             const result = await createAppointment({ message: '', success: false }, formData)
@@ -1013,10 +1015,15 @@ function NewHospedagemAppointmentModal({ onClose, onSave }: { onClose: () => voi
                             </div>
                         )}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
                         <div>
                             <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#cbd5e1' }}>Check-in *</label>
                             <input type="date" required value={checkInDate} onChange={e => setCheckInDate(e.target.value)}
+                                style={{ width: '100%', padding: '0.75rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
+                        </div>
+                        <div>
+                            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#cbd5e1' }}>Hora Check-in *</label>
+                            <input type="time" required value={checkInTime} onChange={e => setCheckInTime(e.target.value)}
                                 style={{ width: '100%', padding: '0.75rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
                         </div>
                         <div>

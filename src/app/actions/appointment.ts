@@ -120,7 +120,8 @@ export async function createAppointment(prevState: CreateAppointmentState, formD
     if (isHospedagem && checkInDate && checkOutDate) {
         checkIn = checkInDate
         checkOut = checkOutDate
-        scheduledAt = new Date(`${checkInDate}T17:00:00-03:00`).toISOString()
+        const cleanTime = (time && /^\d{2}:\d{2}/.test(time)) ? time.slice(0, 5) : '09:00'
+        scheduledAt = new Date(`${checkInDate}T${cleanTime}:00-03:00`).toISOString()
     } else {
         try {
             scheduledAt = new Date(`${date}T${time}:00-03:00`).toISOString()
@@ -582,17 +583,16 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
         .eq('id', serviceId)
         .single()
 
+    const isActuallyHospedagem = (serviceData as any)?.service_categories?.name === 'Hospedagem';
+
     let scheduledAt: string
     try {
-        // Force 17:00 for Hospedagem, otherwise use provided time
-        const isHospedagem = (serviceData as any)?.service_categories?.name === 'Hospedagem';
-        const cleanTime = isHospedagem ? '17:00' : time.slice(0, 5)
-        scheduledAt = new Date(`${date}T${cleanTime}:00-03:00`).toISOString()
+        const cleanTime = (time && /^\d{2}:\d{2}/.test(time)) ? time.slice(0, 5) : '09:00'
+        const effectiveDate = (isActuallyHospedagem && checkInDate) ? checkInDate : date
+        scheduledAt = new Date(`${effectiveDate}T${cleanTime}:00-03:00`).toISOString()
     } catch (_) {
         return { message: 'Data inválida.', success: false }
     }
-
-    const isActuallyHospedagem = (serviceData as any)?.service_categories?.name === 'Hospedagem';
 
     let parsedActualCheckIn: string | null = null
     let parsedActualCheckOut: string | null = null
@@ -618,6 +618,16 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
         }
         if (parsedActualCheckIn && parsedActualCheckOut && new Date(parsedActualCheckOut) < new Date(parsedActualCheckIn)) {
             return { message: 'O check-out real não pode ser anterior ao check-in real.', success: false }
+        }
+        const maxAllowedNow = Date.now() + 15 * 60 * 1000
+        if (
+            (parsedActualCheckIn && new Date(parsedActualCheckIn).getTime() > maxAllowedNow) ||
+            (parsedActualCheckOut && new Date(parsedActualCheckOut).getTime() > maxAllowedNow)
+        ) {
+            return {
+                message: 'Check-in/Check-out Real só pode ser preenchido para entradas/saídas que já aconteceram. Para alterar o horário previsto, use o campo Hora do agendamento.',
+                success: false
+            }
         }
     }
 
