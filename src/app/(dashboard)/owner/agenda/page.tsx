@@ -88,6 +88,7 @@ interface Appointment {
     actual_check_out: string | null
     check_in_date?: string | null
     check_out_date?: string | null
+    check_out_time?: string | null
     pets: Pet | null
     services: Service | null
     calculated_price?: number | null
@@ -283,7 +284,7 @@ export default function AgendaPage() {
                     calculated_price, has_taxi, taxi_fee, has_extras, extras_fee, extras,
                     final_price, discount_percent, payment_status, payment_method, paid_at,
                     actual_check_in, actual_check_out,
-                    check_in_date, check_out_date,
+                    check_in_date, check_out_date, check_out_time,
                     package_credit_id, package_slot_id, package_usage_index,
                     package_credits:package_credit_id (
                         total_quantity,
@@ -332,8 +333,8 @@ export default function AgendaPage() {
                 .or(`and(scheduled_at.gte.${startDateStr},scheduled_at.lte.${endDateStr}),and(check_in_date.lte.${endDayStr},check_out_date.gte.${startDayStr})`)
                 .neq('status', 'cancelled')
 
-            if (error && error.message.includes('package_usage_index')) {
-                console.warn('[Agenda] package_usage_index column missing, falling back...')
+            if (error && (error.message.includes('package_usage_index') || error.message.includes('check_out_time'))) {
+                console.warn('[Agenda] Optional column missing, falling back...')
                 const fallback = await supabase
                     .from('appointments')
                     .select(`
@@ -510,6 +511,14 @@ export default function AgendaPage() {
         return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     }
 
+    const getCheckoutHour = (checkOutTime?: string | null): number => {
+        if (checkOutTime && /^\d{2}:\d{2}/.test(checkOutTime)) {
+            const h = parseInt(checkOutTime.slice(0, 2), 10)
+            if (!isNaN(h)) return h
+        }
+        return 8
+    }
+
     const renderAppointmentCard = (appt: Appointment) => {
         // Safe access for nested category properties
         const serviceCategory = (appt.services as any)?.service_categories
@@ -551,7 +560,21 @@ export default function AgendaPage() {
                         </div>
                     );
                 })()}
-                <div className={styles.timeDisplay}>{formatTime(appt.scheduled_at)}</div>
+                <div className={styles.timeDisplay}>
+                    {(() => {
+                        const isMultiDayStay = !!(appt.check_in_date && appt.check_out_date && appt.check_out_date !== appt.check_in_date)
+                        if (isMultiDayStay) {
+                            if (selectedDate === appt.check_out_date) {
+                                return `📤 Check-out ${appt.check_out_time?.slice(0, 5) || '08:00'}`
+                            }
+                            if (selectedDate === appt.check_in_date) {
+                                return `📥 Check-in ${formatTime(appt.scheduled_at)}`
+                            }
+                            return '🏠 Hospedado'
+                        }
+                        return formatTime(appt.scheduled_at)
+                    })()}
+                </div>
                 <div className={styles.cardTop}>
                     <div className={styles.petInfoMain}>
                         <div className={styles.petAvatar}>{appt.pets?.species === 'cat' ? '🐱' : '🐶'}</div>
@@ -723,9 +746,11 @@ export default function AgendaPage() {
                         // If scheduled after the last visible hour, show in the last hour
                         if (localH > 18 && h === 18) hourMatches = true
 
-                        if (isMultiday) {
-                            // If it's a middle day, show at 8 AM
-                            if (selectedDate > a.check_in_date! && selectedDate <= a.check_out_date!) {
+                        if (isMultiday && a.check_in_date && a.check_out_date) {
+                            if (selectedDate === a.check_out_date && a.check_out_date !== a.check_in_date) {
+                                const outH = getCheckoutHour(a.check_out_time)
+                                hourMatches = outH === h || (outH < 8 && h === 8) || (outH > 18 && h === 18)
+                            } else if (selectedDate > a.check_in_date && selectedDate < a.check_out_date) {
                                 hourMatches = h === 8
                             }
                         }
@@ -819,8 +844,13 @@ export default function AgendaPage() {
                                 if (localH < 8 && h === 8) hourMatches = true
                                 if (localH > 18 && h === 18) hourMatches = true
 
-                                if (isMultiday && a.check_in_date && a.check_out_date && dateStr > a.check_in_date && dateStr <= a.check_out_date) {
-                                    hourMatches = h === 8 // Middle days at 8 AM
+                                if (isMultiday && a.check_in_date && a.check_out_date) {
+                                    if (dateStr === a.check_out_date && a.check_out_date !== a.check_in_date) {
+                                        const outH = getCheckoutHour(a.check_out_time)
+                                        hourMatches = outH === h || (outH < 8 && h === 8) || (outH > 18 && h === 18)
+                                    } else if (dateStr > a.check_in_date && dateStr < a.check_out_date) {
+                                        hourMatches = h === 8 // Middle days at 8 AM
+                                    }
                                 }
 
                                 const serviceCategory = (a.services as any)?.service_categories
@@ -856,14 +886,16 @@ export default function AgendaPage() {
                                         const serviceCategory = (appt.services as any)?.service_categories
                                         const categoryColor = serviceCategory?.color || (Array.isArray(serviceCategory) ? serviceCategory[0]?.color : '#3B82F6')
                                         const petName = appt.pets?.name || 'Pet'
+                                        const isCheckoutDay = !!(appt.check_in_date && appt.check_out_date && appt.check_out_date !== appt.check_in_date && dateStr === appt.check_out_date)
+                                        const outLabel = appt.check_out_time?.slice(0, 5) || '08:00'
                                         return (
                                             <div
                                                 key={appt.id}
                                                 className={styles.weekEventPill}
                                                 style={{ backgroundColor: categoryColor }}
-                                                title={`${petName} - ${appt.services?.name}`}
+                                                title={`${petName} - ${appt.services?.name}${isCheckoutDay ? ` (Check-out ${outLabel})` : ''}`}
                                             >
-                                                {petName}
+                                                {isCheckoutDay ? `📤 ${outLabel} ` : ''}{petName}
                                                 <div className={styles.pillActions}>
                                                     <button className={styles.quickPillBtn} onClick={(e) => { e.stopPropagation(); setEditingAppointment(appt); }}>✏️</button>
                                                     <button className={styles.quickPillBtn} onClick={(e) => { e.stopPropagation(); handleDelete(appt.id); }}>🗑️</button>

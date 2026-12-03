@@ -21,6 +21,7 @@ interface Appointment {
     scheduled_at: string
     check_in_date: string | null
     check_out_date: string | null
+    check_out_time?: string | null
     actual_check_in: string | null
     actual_check_out: string | null
     status: 'pending' | 'confirmed' | 'in_progress' | 'done' | 'completed' | 'canceled' | 'no_show'
@@ -122,7 +123,7 @@ export default function HospedagemPage() {
                     id, pet_id, service_id, scheduled_at, status, notes,
                     calculated_price,
                     final_price, discount_percent, payment_status, payment_method, paid_at,
-                    check_in_date, check_out_date,
+                    check_in_date, check_out_date, check_out_time,
                     actual_check_in, actual_check_out,
                     has_taxi, taxi_fee, has_extras, extras_fee, extras,
                     package_credit_id, package_usage_index,
@@ -161,7 +162,56 @@ export default function HospedagemPage() {
                 .in('status', statusFilter)
                 .order('check_in_date', { ascending: viewMode === 'active' })
 
-            const { data: appts, error } = await query
+            let { data: appts, error } = await query
+
+            if (error && error.message?.includes('check_out_time')) {
+                const retry = await supabase
+                    .from('appointments')
+                    .select(`
+                        id, pet_id, service_id, scheduled_at, status, notes,
+                        calculated_price,
+                        final_price, discount_percent, payment_status, payment_method, paid_at,
+                        check_in_date, check_out_date,
+                        actual_check_in, actual_check_out,
+                        has_taxi, taxi_fee, has_extras, extras_fee, extras,
+                        package_credit_id, package_usage_index,
+                        package_credits:package_credit_id (
+                            total_quantity,
+                            used_quantity,
+                            customer_packages (
+                                id,
+                                calculated_price,
+                                total_paid,
+                                discount_percent,
+                                payment_status,
+                                payment_method,
+                                purchased_at,
+                                paid_at,
+                                has_taxi,
+                                taxi_fee,
+                                package_credits (
+                                    total_quantity
+                                )
+                            )
+                        ),
+                        pets ( 
+                            id, name, species, breed, color, size, weight_kg, birth_date,
+                            perfume_allowed, accessories_allowed, special_care, medical_notes, allergies, existing_conditions, temperament, is_adapted,
+                            customers ( id, name, phone_1, phone_2, address, neighborhood, city )
+                        ),
+                        services!inner ( 
+                            name, 
+                            base_price,
+                            service_categories!inner ( name, color, icon )
+                        )
+                    `)
+                    .eq('org_id', profile.org_id)
+                    .eq('services.service_categories.name', 'Hospedagem')
+                    .in('status', statusFilter)
+                    .order('check_in_date', { ascending: viewMode === 'active' })
+                appts = retry.data as any
+                error = retry.error
+            }
 
             if (error) {
                 console.error('Error fetching hospedagem:', error)
@@ -555,7 +605,9 @@ export default function HospedagemPage() {
                                                     {appt.actual_check_out ? (
                                                         <span style={{ color: '#10b981', fontWeight: 600 }}>{new Date(appt.actual_check_out).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} ✓</span>
                                                     ) : (
-                                                        <span>{checkOutDate ? checkOutDate.toLocaleDateString('pt-BR') : '?'}</span>
+                                                        <span>
+                                                            {checkOutDate ? `${checkOutDate.toLocaleDateString('pt-BR')} às ${appt.check_out_time?.slice(0, 5) || '08:00'}` : '?'}
+                                                        </span>
                                                     )}
                                                 </div>
                                             </div>
@@ -773,6 +825,7 @@ function NewHospedagemAppointmentModal({ onClose, onSave }: { onClose: () => voi
     const [checkInDate, setCheckInDate] = useState(() => formatLocal(new Date()))
     const [checkInTime, setCheckInTime] = useState('09:00')
     const [checkOutDate, setCheckOutDate] = useState(() => formatLocal(new Date(Date.now() + 86400000))) // Tomorrow
+    const [checkOutTime, setCheckOutTime] = useState('08:00')
 
     const [notes, setNotes] = useState('')
     const [loading, setLoading] = useState(false)
@@ -908,6 +961,7 @@ function NewHospedagemAppointmentModal({ onClose, onSave }: { onClose: () => voi
 
         formData.append('date', checkInDate)
         formData.append('time', checkInTime || '09:00')
+        formData.append('checkOutTime', checkOutTime || '08:00')
 
         try {
             const result = await createAppointment({ message: '', success: false }, formData)
@@ -1015,21 +1069,26 @@ function NewHospedagemAppointmentModal({ onClose, onSave }: { onClose: () => voi
                             </div>
                         )}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
                         <div>
-                            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#cbd5e1' }}>Check-in *</label>
+                            <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, color: '#cbd5e1' }}>Check-in *</label>
                             <input type="date" required value={checkInDate} onChange={e => setCheckInDate(e.target.value)}
-                                style={{ width: '100%', padding: '0.75rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
+                                style={{ width: '100%', padding: '0.7rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
                         </div>
                         <div>
-                            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#cbd5e1' }}>Hora Check-in *</label>
+                            <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, color: '#cbd5e1' }}>Hora Check-in *</label>
                             <input type="time" required value={checkInTime} onChange={e => setCheckInTime(e.target.value)}
-                                style={{ width: '100%', padding: '0.75rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
+                                style={{ width: '100%', padding: '0.7rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
                         </div>
                         <div>
-                            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#cbd5e1' }}>Check-out *</label>
+                            <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, color: '#cbd5e1' }}>Check-out *</label>
                             <input type="date" required value={checkOutDate} onChange={e => setCheckOutDate(e.target.value)}
-                                style={{ width: '100%', padding: '0.75rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
+                                style={{ width: '100%', padding: '0.7rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
+                        </div>
+                        <div>
+                            <label style={{ display: 'block', marginBottom: '0.45rem', fontWeight: 600, color: '#cbd5e1' }}>Hora Check-out *</label>
+                            <input type="time" required value={checkOutTime} onChange={e => setCheckOutTime(e.target.value)}
+                                style={{ width: '100%', padding: '0.7rem', border: '1px solid #334155', borderRadius: '8px', background: '#0f172a', color: 'white' }} />
                         </div>
                     </div>
                     <div style={{ background: 'rgba(232, 130, 106, 0.05)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(232, 130, 106, 0.1)', marginBottom: '1rem' }}>

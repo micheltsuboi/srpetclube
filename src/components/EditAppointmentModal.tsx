@@ -64,6 +64,7 @@ interface EditAppointmentModalProps {
         notes: string | null
         check_in_date?: string | null
         check_out_date?: string | null
+        check_out_time?: string | null
         actual_check_in?: string | null
         actual_check_out?: string | null
         has_taxi?: boolean
@@ -109,6 +110,11 @@ export default function EditAppointmentModal({ appointment, onClose, onSave, foc
     const [notes, setNotes] = useState(appointment.notes || '')
     const [checkInDate, setCheckInDate] = useState(() => appointment.check_in_date || toLocalDateInput(appointment.scheduled_at))
     const [checkOutDate, setCheckOutDate] = useState(appointment.check_out_date || '')
+    const [checkOutTime, setCheckOutTime] = useState(() =>
+        (appointment.check_out_time && /^\d{2}:\d{2}/.test(appointment.check_out_time))
+            ? appointment.check_out_time.slice(0, 5)
+            : '08:00'
+    )
     const [actualCheckIn, setActualCheckIn] = useState(() => toLocalDateTimeInput(appointment.actual_check_in))
     const [actualCheckOut, setActualCheckOut] = useState(() => toLocalDateTimeInput(appointment.actual_check_out))
     const [showActualSection, setShowActualSection] = useState(() =>
@@ -265,6 +271,7 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
         formData.append('notes', notes)
         if (checkInDate) formData.append('checkInDate', checkInDate)
         if (checkOutDate) formData.append('checkOutDate', checkOutDate)
+        if (isHospedagem) formData.append('checkOutTime', checkOutTime || '08:00')
         if (shouldSendActual) {
             formData.append('editActualCheckInOut', 'true')
             formData.append('actualCheckIn', actualCheckIn)
@@ -391,9 +398,9 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                         </div>
 
                         {isHospedagem ? (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.75rem' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Data Check-in Prevista</label>
+                                    <label style={{ display: 'block', marginBottom: '0.45rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Data Check-in Prevista</label>
                                     <input
                                         type="date"
                                         value={checkInDate}
@@ -405,7 +412,7 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                                     />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Hora Check-in Prevista</label>
+                                    <label style={{ display: 'block', marginBottom: '0.45rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Hora Check-in Prevista</label>
                                     <input
                                         type="time"
                                         value={time}
@@ -414,11 +421,20 @@ const handleRemoveExtra = (e: React.MouseEvent, index: number) => {
                                     />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Data Check-out Prevista</label>
+                                    <label style={{ display: 'block', marginBottom: '0.45rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Data Check-out Prevista</label>
                                     <input
                                         type="date"
                                         value={checkOutDate}
                                         onChange={e => setCheckOutDate(e.target.value)}
+                                        style={{ width: '100%', padding: '0.7rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }}
+                                    />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', marginBottom: '0.45rem', color: '#cbd5e1', fontSize: '0.85rem' }}>Hora Check-out Prevista</label>
+                                    <input
+                                        type="time"
+                                        value={checkOutTime}
+                                        onChange={e => setCheckOutTime(e.target.value)}
                                         style={{ width: '100%', padding: '0.7rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }}
                                     />
                                 </div>

@@ -55,6 +55,7 @@ export interface ThermalAppointment {
     actual_check_out?: string | null
     check_in_date?: string | null
     check_out_date?: string | null
+    check_out_time?: string | null
     calculated_price?: number | null
     final_price?: number | null
     discount_percent?: number | null
@@ -176,8 +177,9 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
     const scheduledDate = formatDate(appt.scheduled_at)
     const scheduledHour = formatTime(appt.scheduled_at)
     const hasCheckInOutDates = isHospedagem && appt.check_in_date && appt.check_out_date
+    const checkOutHour = (appt.check_out_time && /^\d{2}:\d{2}/.test(appt.check_out_time)) ? appt.check_out_time.slice(0, 5) : '08:00'
     const dateLineHtml = hasCheckInOutDates
-        ? `<div class="date-row"><span><span class="field-label">Check-in:</span> <span class="field-value">${formatDate(appt.check_in_date)}</span></span><span><span class="field-label">Check-out:</span> <span class="field-value">${formatDate(appt.check_out_date)}</span></span></div>`
+        ? `<div class="date-row"><span><span class="field-label">Check-in:</span> <span class="field-value">${formatDate(appt.check_in_date)} ${scheduledHour}</span></span><span><span class="field-label">Check-out:</span> <span class="field-value">${formatDate(appt.check_out_date)} ${checkOutHour}</span></span></div>`
         : `<div class="date-row"><span><span class="field-label">Data:</span> <span class="field-value">${scheduledDate}</span></span><span><span class="field-label">Hora:</span> <span class="field-value">${scheduledHour}</span></span></div>`
 
     // Preferências do pet (boolean estrito: true => Sim marcado, false => Não marcado, null/undefined => nenhum marcado)

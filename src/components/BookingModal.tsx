@@ -83,6 +83,7 @@ export default function BookingModal({
     const [selectedServiceId, setSelectedServiceId] = useState(initialServiceId)
     const [selectedDate, setSelectedDate] = useState(initialDate)
     const [selectedTime, setSelectedTime] = useState(initialHour)
+    const [checkOutTime, setCheckOutTime] = useState('08:00')
     const [bookingError, setBookingError] = useState<string | null>(null)
     const [isSearching, setIsSearching] = useState(false)
     const [dynamicPrices, setDynamicPrices] = useState<Record<string, number>>({})
@@ -138,6 +139,7 @@ export default function BookingModal({
             setSelectedServiceId(initialServiceId)
             setSelectedDate(initialDate)
             setSelectedTime(initialHour)
+            setCheckOutTime('08:00')
             setBookingError(null)
             setPetSearchTerm('')
             setIsSearching(false)
@@ -676,8 +678,8 @@ export default function BookingModal({
                     </div>
 
                     {isHospedagem ? (
-                        <div className={styles.row} style={{ flexWrap: 'wrap' }}>
-                            <div className={styles.formGroup} style={{ flex: '1 1 150px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.85rem' }}>
+                            <div className={styles.formGroup}>
                                 <label className={styles.label}>Data Check-in *</label>
                                 <input
                                     name="checkInDate"
@@ -689,7 +691,7 @@ export default function BookingModal({
                                 />
                                 <input type="hidden" name="date" value={selectedDate} />
                             </div>
-                            <div className={styles.formGroup} style={{ flex: '1 1 120px' }}>
+                            <div className={styles.formGroup}>
                                 <label className={styles.label}>Hora Check-in *</label>
                                 <input
                                     name="time"
@@ -700,13 +702,24 @@ export default function BookingModal({
                                     onChange={(e) => setSelectedTime(e.target.value)}
                                 />
                             </div>
-                            <div className={styles.formGroup} style={{ flex: '1 1 150px' }}>
+                            <div className={styles.formGroup}>
                                 <label className={styles.label}>Data Check-out *</label>
                                 <input
                                     name="checkOutDate"
                                     type="date"
                                     className={styles.input}
                                     required
+                                />
+                            </div>
+                            <div className={styles.formGroup}>
+                                <label className={styles.label}>Hora Check-out *</label>
+                                <input
+                                    name="checkOutTime"
+                                    type="time"
+                                    className={styles.input}
+                                    required
+                                    value={checkOutTime}
+                                    onChange={(e) => setCheckOutTime(e.target.value)}
                                 />
                             </div>
                         </div>

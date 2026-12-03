@@ -62,6 +62,8 @@ export async function createAppointment(prevState: CreateAppointmentState, formD
     // Hospedagem Specifics
     const checkInDate = formData.get('checkInDate') as string
     const checkOutDate = formData.get('checkOutDate') as string
+    const checkOutTimeRaw = ((formData.get('checkOutTime') as string) || '').trim()
+    const cleanCheckOutTime = /^\d{2}:\d{2}/.test(checkOutTimeRaw) ? checkOutTimeRaw.slice(0, 5) : '08:00'
 
     // Taxi Dog Extract
     const rawTaxiFee = parseFloat(formData.get('taxiFee') as string || '0')
@@ -354,34 +356,43 @@ export async function createAppointment(prevState: CreateAppointmentState, formD
         const paymentStatus = packageCreditId && finalPriceToCharge === 0 ? 'paid' : 'pending'
 
         // Create Appointment
-        const { error } = await supabase
+        const insertPayload: Record<string, any> = {
+            org_id: profile.org_id,
+            pet_id: petId,
+            service_id: serviceId,
+            service_category_id: serviceAny.category_id,
+            customer_id: petData.customer_id,
+            staff_id: staffId || null,
+            scheduled_at: scheduledAt,
+            notes: notes || null,
+            status: 'pending',
+            package_credit_id: packageCreditId,
+            package_usage_index: packageUsageIndex,
+            checklist: finalChecklist,
+            check_in_date: checkIn,
+            check_out_date: checkOut,
+            check_out_time: isHospedagem ? cleanCheckOutTime : null,
+            calculated_price: finalCalculatedPrice,
+            final_price: finalPriceToCharge,
+            has_taxi: inheritedHasTaxi,
+            taxi_fee: inheritedTaxiFee,
+            has_extras: hasExtras,
+            extras_fee: extrasFee,
+            extras: extrasList,
+            payment_status: paymentStatus,
+            paid_at: paymentStatus === 'paid' ? new Date().toISOString() : null,
+            discount_percent: 0
+        }
+
+        let { error } = await supabase
             .from('appointments')
-            .insert({
-                org_id: profile.org_id,
-                pet_id: petId,
-                service_id: serviceId,
-                service_category_id: serviceAny.category_id,
-                customer_id: petData.customer_id,
-                staff_id: staffId || null,
-                scheduled_at: scheduledAt,
-                notes: notes || null,
-                status: 'pending',
-                package_credit_id: packageCreditId,
-                package_usage_index: packageUsageIndex,
-                checklist: finalChecklist,
-                check_in_date: checkIn,
-                check_out_date: checkOut,
-                calculated_price: finalCalculatedPrice,
-                final_price: finalPriceToCharge,
-                has_taxi: inheritedHasTaxi,
-                taxi_fee: inheritedTaxiFee,
-                has_extras: hasExtras,
-                extras_fee: extrasFee,
-                extras: extrasList,
-                payment_status: paymentStatus,
-                paid_at: paymentStatus === 'paid' ? new Date().toISOString() : null,
-                discount_percent: 0
-            })
+            .insert(insertPayload)
+
+        if (error && error.message?.includes('check_out_time')) {
+            const { check_out_time: _omit, ...fallbackPayload } = insertPayload
+            const retry = await supabase.from('appointments').insert(fallbackPayload)
+            error = retry.error
+        }
 
         if (error) {
             errors.push(`${petData.name}: erro ao salvar (${error.message})`)
@@ -545,6 +556,8 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
     const notes = formData.get('notes') as string
     const checkInDate = formData.get('checkInDate') as string
     const checkOutDate = formData.get('checkOutDate') as string
+    const checkOutTimeRaw = ((formData.get('checkOutTime') as string) || '').trim()
+    const cleanCheckOutTime = /^\d{2}:\d{2}/.test(checkOutTimeRaw) ? checkOutTimeRaw.slice(0, 5) : '08:00'
     const editActualCheckInOut = formData.get('editActualCheckInOut') === 'true'
     const rawActualCheckIn = ((formData.get('actualCheckIn') as string) || '').trim()
     const rawActualCheckOut = ((formData.get('actualCheckOut') as string) || '').trim()
@@ -736,18 +749,28 @@ export async function updateAppointment(prevState: CreateAppointmentState, formD
 
     if (checkInDate) updateData.check_in_date = checkInDate
     if (checkOutDate) updateData.check_out_date = checkOutDate
+    if (isActuallyHospedagem) {
+        updateData.check_out_time = cleanCheckOutTime
+    }
 
-    // Se NÃO for hospedagem, garantir que as datas de check-in/out sejam removidas
+    // Se NÃO for hospedagem, garantir que as datas/hora de check-in/out sejam removidas
     // Isso evita que o card fique "preso" em um range de datas antigo na agenda
     if (!isActuallyHospedagem) {
         updateData.check_in_date = null
         updateData.check_out_date = null
+        updateData.check_out_time = null
     }
 
-    const { error } = await supabase
+    let { error } = await supabase
         .from('appointments')
         .update(updateData)
         .eq('id', id)
+
+    if (error && error.message?.includes('check_out_time')) {
+        const { check_out_time: _omit, ...fallbackUpdate } = updateData
+        const retry = await supabase.from('appointments').update(fallbackUpdate).eq('id', id)
+        error = retry.error
+    }
 
     if (error) return { message: error.message, success: false }
 
@@ -807,11 +830,11 @@ export async function getPetAppointmentsByCategory(petId: string, category: stri
     const { data: profile } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
     if (!profile?.org_id) return []
 
-    const { data } = await supabase
+    let { data, error } = await supabase
         .from('appointments')
         .select(`
             id, pet_id, service_id, scheduled_at, status, notes,
-            check_in_date, check_out_date, actual_check_in, actual_check_out,
+            check_in_date, check_out_date, check_out_time, actual_check_in, actual_check_out,
             has_taxi, taxi_fee, has_extras, extras_fee, extras,
             package_credit_id, package_usage_index,
             package_credits (
@@ -834,6 +857,37 @@ export async function getPetAppointmentsByCategory(petId: string, category: stri
         .eq('services.service_categories.name', category)
         .order('scheduled_at', { ascending: false })
         .limit(25)
+
+    if (error && error.message?.includes('check_out_time')) {
+        const fallback = await supabase
+            .from('appointments')
+            .select(`
+                id, pet_id, service_id, scheduled_at, status, notes,
+                check_in_date, check_out_date, actual_check_in, actual_check_out,
+                has_taxi, taxi_fee, has_extras, extras_fee, extras,
+                package_credit_id, package_usage_index,
+                package_credits (
+                    total_quantity,
+                    customer_packages (
+                        has_taxi,
+                        taxi_fee,
+                        package_credits (
+                            total_quantity
+                        )
+                    )
+                ),
+                services!inner (
+                    name,
+                    service_categories!inner ( name )
+                )
+            `)
+            .eq('pet_id', petId)
+            .eq('org_id', profile.org_id)
+            .eq('services.service_categories.name', category)
+            .order('scheduled_at', { ascending: false })
+            .limit(25)
+        data = fallback.data as any
+    }
 
     return data || []
 }
