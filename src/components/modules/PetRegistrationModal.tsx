@@ -98,7 +98,7 @@ export default function PetRegistrationModal({ onClose, onSuccess }: { onClose: 
 
                     <div className={styles.formGroup}>
                         <label className={styles.label}>Peso (kg)</label>
-                        <input name="weight" type="number" step="0.1" className={styles.input} placeholder="0.0" />
+                        <input name="weight" type="number" min="0" max="300" step="0.01" className={styles.input} placeholder="Ex: 4.5" title="Informe o peso em quilogramas (ex: 4,5 para 4kg e 500g)" />
                     </div>
 
                     <div className={`${styles.formGroup} ${styles.fullWidth}`}>

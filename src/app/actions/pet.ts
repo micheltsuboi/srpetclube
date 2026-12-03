@@ -18,6 +18,22 @@ function parseBooleanField(formData: FormData, key: string, defaultValue = true)
     return defaultValue
 }
 
+function parseWeightKg(formData: FormData): { value: number | null; error?: string } {
+    const raw = formData.get('weight')
+    if (raw === null || String(raw).trim() === '') return { value: null }
+
+    const normalized = String(raw).trim().replace(',', '.')
+    const parsed = Number(normalized)
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 300) {
+        return {
+            value: null,
+            error: 'Peso inválido. Informe o peso em quilogramas (ex: 4,5 para 4kg e 500g — não em gramas), entre 0 e 300 kg.'
+        }
+    }
+
+    return { value: Math.round(parsed * 100) / 100 }
+}
+
 export async function createPet(prevState: CreatePetState, formData: FormData) {
     const supabase = await createClient()
 
@@ -44,7 +60,11 @@ export async function createPet(prevState: CreatePetState, formData: FormData) {
     const breed = formData.get('breed') as string
     const gender = formData.get('gender') as string
     const size = formData.get('size') as string
-    const weight = formData.get('weight') ? parseFloat(formData.get('weight') as string) : null
+    const weightResult = parseWeightKg(formData)
+    if (weightResult.error) {
+        return { message: weightResult.error, success: false }
+    }
+    const weight = weightResult.value
     const birthDateStr = formData.get('birthDate') as string
     const isNeutered = formData.get('isNeutered') === 'on'
     const existing_conditions = formData.get('existing_conditions') as string
@@ -139,7 +159,11 @@ export async function updatePet(prevState: CreatePetState, formData: FormData) {
     const breed = formData.get('breed') as string
     const gender = formData.get('gender') as string
     const size = formData.get('size') as string
-    const weight = formData.get('weight') ? parseFloat(formData.get('weight') as string) : null
+    const weightResult = parseWeightKg(formData)
+    if (weightResult.error) {
+        return { message: weightResult.error, success: false }
+    }
+    const weight = weightResult.value
     const birthDateStr = formData.get('birthDate') as string
     const isNeutered = formData.get('isNeutered') === 'on'
     const customerId = formData.get('customerId') as string
@@ -255,7 +279,11 @@ export async function createPetByTutor(prevState: CreatePetState, formData: Form
     const breed = formData.get('breed') as string
     const gender = formData.get('gender') as string
     const size = formData.get('size') as string
-    const weight = formData.get('weight') ? parseFloat(formData.get('weight') as string) : null
+    const weightResult = parseWeightKg(formData)
+    if (weightResult.error) {
+        return { message: weightResult.error, success: false }
+    }
+    const weight = weightResult.value
     const birthDateStr = formData.get('birthDate') as string
     const isNeutered = formData.get('isNeutered') === 'on'
     const existing_conditions = formData.get('existing_conditions') as string
