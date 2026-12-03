@@ -128,7 +128,7 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
     const catRaw = (appt.services as any)?.service_categories || (appt as any).category
     const catName = typeof catRaw === 'string' ? catRaw : ((Array.isArray(catRaw) ? catRaw[0]?.name : catRaw?.name) || '')
     const combinedService = `${appt.services?.name || ''} ${catName}`.toLowerCase()
-    const isHospedagem = combinedService.includes('hospedagem') || combinedService.includes('hotel')
+    const isHospedagem = combinedService.includes('hospedagem') || combinedService.includes('hotel') || !!(appt.check_in_date && appt.check_out_date)
 
     // Identificação de pacote e sessão X de Y
     const isPackage = !!(appt.package_credit_id || appt.package_slot_id)
@@ -176,10 +176,17 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
     // Data e hora (ou check-in/check-out para hospedagem)
     const scheduledDate = formatDate(appt.scheduled_at)
     const scheduledHour = formatTime(appt.scheduled_at)
-    const hasCheckInOutDates = isHospedagem && appt.check_in_date && appt.check_out_date
-    const checkOutHour = (appt.check_out_time && /^\d{2}:\d{2}/.test(appt.check_out_time)) ? appt.check_out_time.slice(0, 5) : '08:00'
-    const dateLineHtml = hasCheckInOutDates
-        ? `<div class="date-row"><span><span class="field-label">Check-in:</span> <span class="field-value">${formatDate(appt.check_in_date)} ${scheduledHour}</span></span><span><span class="field-label">Check-out:</span> <span class="field-value">${formatDate(appt.check_out_date)} ${checkOutHour}</span></span></div>`
+    const checkInDateStr = appt.check_in_date ? formatDate(appt.check_in_date) : scheduledDate
+    const checkInHourStr = scheduledHour || '___:___'
+    const checkOutDateStr = appt.check_out_date ? formatDate(appt.check_out_date) : '___/___/___'
+    const checkOutHour = (appt.check_out_time && /^\d{2}:\d{2}/.test(appt.check_out_time))
+        ? appt.check_out_time.slice(0, 5)
+        : (appt.check_out_date ? '08:00' : '___:___')
+    const dateLineHtml = isHospedagem
+        ? `<div class="stack-dates">
+                <div class="stack-date-row"><span class="field-label">Check-in:</span> <span class="field-value">${checkInDateStr}&nbsp;&nbsp;${checkInHourStr}</span></div>
+                <div class="stack-date-row"><span class="field-label">Check-out:</span> <span class="field-value">${checkOutDateStr}&nbsp;&nbsp;${checkOutHour}</span></div>
+           </div>`
         : `<div class="date-row"><span><span class="field-label">Data:</span> <span class="field-value">${scheduledDate}</span></span><span><span class="field-label">Hora:</span> <span class="field-value">${scheduledHour}</span></span></div>`
 
     // Preferências do pet (boolean estrito: true => Sim marcado, false => Não marcado, null/undefined => nenhum marcado)
@@ -326,6 +333,47 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
             gap: 4px;
             flex-wrap: wrap;
         }
+        .stack-dates {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .stack-date-row {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+        }
+        .hosp-group {
+            margin-bottom: 6px;
+        }
+        .hosp-group:last-child {
+            margin-bottom: 0;
+        }
+        .hosp-inline-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            font-size: 10px;
+            margin-bottom: 2px;
+        }
+        .hosp-meal-options {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            font-size: 9.5px;
+            margin: 3px 0 3px 4px;
+        }
+        .hosp-write-row {
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
+            font-size: 10px;
+            font-weight: 600;
+            margin-top: 2px;
+        }
         .section-title {
             text-align: center;
             font-size: 11px;
@@ -456,6 +504,7 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
         <!-- PREFERÊNCIAS DO PET -->
         <div class="section-title">PREFERÊNCIAS DO PET</div>
         <div class="box-section">
+            ${!isHospedagem ? `
             <div class="pref-row">
                 <span class="field-label">Perfume:</span>
                 <span class="pref-options">
@@ -471,6 +520,7 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
                     <span class="pref-opt"><span class="check-square" style="margin-right:3px;">${acessNao}</span> Não</span>
                 </span>
             </div>
+            ` : ''}
 
             <div class="pref-line-row">
                 <span class="field-label">Alergias:</span>
@@ -488,7 +538,61 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
         <!-- CHECKLIST DE ATENDIMENTO -->
         <div class="section-title">CHECKLIST DE ATENDIMENTO</div>
         <div class="box-section">
-            ${checklistItems.map(item => `
+            ${isHospedagem ? `
+                <div class="hosp-group">
+                    <div class="field-label" style="font-size:10px;">Alimentação:</div>
+                    <div class="hosp-meal-options">
+                        <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Manhã</span>
+                        <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Tarde</span>
+                        <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Noite</span>
+                    </div>
+                    <div class="hosp-write-row">
+                        <span>Quantidade:</span>
+                        <span class="blank-fill">&nbsp;</span>
+                    </div>
+                    <div class="ruled-line"></div>
+                </div>
+
+                <div class="hosp-group">
+                    <div class="hosp-inline-row">
+                        <span class="field-label">Medicamento:</span>
+                        <span class="pref-options">
+                            <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Sim</span>
+                            <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Não</span>
+                        </span>
+                    </div>
+                    <div class="hosp-write-row">
+                        <span>Quais:</span>
+                        <span class="blank-fill">&nbsp;</span>
+                    </div>
+                    <div class="ruled-line"></div>
+                </div>
+
+                <div class="hosp-group">
+                    <div class="hosp-inline-row">
+                        <span class="field-label">Pertences:</span>
+                        <span class="pref-options">
+                            <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Sim</span>
+                            <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Não</span>
+                        </span>
+                    </div>
+                    <div class="hosp-write-row">
+                        <span>Quais:</span>
+                        <span class="blank-fill">&nbsp;</span>
+                    </div>
+                    <div class="ruled-line"></div>
+                </div>
+
+                <div class="hosp-group">
+                    <div class="hosp-inline-row" style="margin-bottom:0;">
+                        <span class="field-label">Banho na saída:</span>
+                        <span class="pref-options">
+                            <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Sim</span>
+                            <span class="pref-opt"><span class="check-square" style="margin-right:2px;">&nbsp;</span> Não</span>
+                        </span>
+                    </div>
+                </div>
+            ` : checklistItems.map(item => `
                 <div class="check-row">
                     <span class="check-square">&nbsp;</span>
                     <span>${item}</span>
@@ -502,8 +606,10 @@ function buildTicketHtml(appt: ThermalAppointment, pet: ThermalPet | null, custo
         <div class="box-section">
             <div class="obs-title">OBSERVAÇÕES:</div>
             ${notesText
-                ? `<div class="obs-text">${notesText}</div><div class="ruled-line"></div><div class="ruled-line"></div>`
-                : `<div class="ruled-line"></div><div class="ruled-line"></div><div class="ruled-line"></div><div class="ruled-line"></div>`
+                ? `<div class="obs-text">${notesText}</div><div class="ruled-line"></div>${isHospedagem ? '' : '<div class="ruled-line"></div>'}`
+                : isHospedagem
+                    ? `<div class="ruled-line"></div><div class="ruled-line"></div>`
+                    : `<div class="ruled-line"></div><div class="ruled-line"></div><div class="ruled-line"></div><div class="ruled-line"></div>`
             }
         </div>
 
