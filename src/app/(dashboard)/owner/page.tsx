@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import styles from './page.module.css'
 import { createClient } from '@/lib/supabase/client'
 import { processRecurringExpenses, deleteFinancialTransaction } from '@/app/actions/finance'
+import DeleteRecurringExpenseModal from '@/components/DeleteRecurringExpenseModal'
 import { payPetshopSale } from '@/app/actions/petshop'
 import { updatePackagePaymentStatus } from '@/app/actions/package'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
@@ -132,6 +133,8 @@ export default function OwnerDashboard() {
         appointmentsToday: 0
     })
     const [recentExpenses, setRecentExpenses] = useState<any[]>([])
+    const [recurringDeleteTargetTx, setRecurringDeleteTargetTx] = useState<any | null>(null)
+    const [isDeletingRecurring, setIsDeletingRecurring] = useState(false)
     
     // Novas estatísticas para gráficos
     const [petDistribution, setPetDistribution] = useState<{
@@ -838,31 +841,15 @@ export default function OwnerDashboard() {
         const tx = recentExpenses.find(t => t.id === txId) || extractRecords.transactions.find(t => t.id === txId)
         if (!tx) return
 
-        let options = { cancelRecurrence: false, skipMonth: false }
-
         if (tx.recurring_id) {
-            const mode = confirm(
-                'Esta é uma despesa FIXA.\n\n' +
-                'OK - Apenas excluir este mês (pular)\n' +
-                'CANCELAR - Ver mais opções'
-            )
-
-            if (mode) {
-                options.skipMonth = true
-            } else {
-                const stopAll = confirm('Deseja INTERROMPER todas as renovações futuras desta despesa?')
-                if (stopAll) {
-                    options.cancelRecurrence = true
-                } else {
-                    return // Cancelou tudo
-                }
-            }
-        } else {
-            if (!confirm('Tem certeza que deseja excluir esta transação?')) return
+            setRecurringDeleteTargetTx(tx)
+            return
         }
 
+        if (!confirm('Tem certeza que deseja excluir esta transação?')) return
+
         try {
-            const res = await deleteFinancialTransaction(txId, options)
+            const res = await deleteFinancialTransaction(txId)
 
             if (res.success) {
                 alert(res.message)
@@ -873,6 +860,27 @@ export default function OwnerDashboard() {
         } catch (error) {
             console.error('Erro ao excluir transação:', error)
             alert('Erro ao excluir transação.')
+        }
+    }
+
+    const handleConfirmOwnerRecurringDelete = async (mode: 'permanent' | 'skip') => {
+        if (!recurringDeleteTargetTx) return
+        setIsDeletingRecurring(true)
+        try {
+            const res = await deleteFinancialTransaction(
+                recurringDeleteTargetTx.id,
+                mode === 'permanent' ? { cancelRecurrence: true } : { skipMonth: true }
+            )
+            setRecurringDeleteTargetTx(null)
+            alert(res.message)
+            if (res.success) {
+                window.location.reload()
+            }
+        } catch (error) {
+            console.error('Erro ao excluir despesa fixa:', error)
+            alert('Erro ao excluir despesa fixa.')
+        } finally {
+            setIsDeletingRecurring(false)
         }
     }
 
@@ -1915,6 +1923,19 @@ export default function OwnerDashboard() {
                     </div>
                 </div>
             )}
+
+            <DeleteRecurringExpenseModal
+                isOpen={recurringDeleteTargetTx !== null}
+                mode="transaction"
+                expenseName={recurringDeleteTargetTx?.name || recurringDeleteTargetTx?.category || 'Despesa Fixa'}
+                expenseCategory={recurringDeleteTargetTx?.category}
+                expenseAmount={recurringDeleteTargetTx ? Number(recurringDeleteTargetTx.amount || 0) : undefined}
+                expenseDateLabel={recurringDeleteTargetTx ? `Lançamento: ${formatDateBR(recurringDeleteTargetTx.date)}` : undefined}
+                isDeleting={isDeletingRecurring}
+                onClose={() => setRecurringDeleteTargetTx(null)}
+                onConfirmPermanent={() => handleConfirmOwnerRecurringDelete('permanent')}
+                onConfirmSkipMonth={() => handleConfirmOwnerRecurringDelete('skip')}
+            />
         </div>
     )
 }

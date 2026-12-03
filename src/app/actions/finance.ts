@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 
 export async function addFinancialTransaction(data: {
@@ -229,54 +230,166 @@ export async function deleteFinancialTransaction(txId: string, options?: {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) return { success: false, message: 'Não autorizado.' }
 
-        const { data: tx, error: fetchError } = await supabase
+        const { data: profile } = await supabase
+            .from('profiles')
+            .select('org_id, role')
+            .eq('id', user.id)
+            .single()
+
+        if (!profile?.org_id || !['superadmin', 'admin', 'staff', 'owner'].includes(profile.role)) {
+            return { success: false, message: 'Permissão negada.' }
+        }
+
+        const supabaseAdmin = createAdminClient()
+
+        const { data: tx, error: fetchError } = await supabaseAdmin
             .from('financial_transactions')
             .select('*')
             .eq('id', txId)
+            .eq('org_id', profile.org_id)
             .single()
 
         if (fetchError || !tx) return { success: false, message: 'Transação não encontrada.' }
 
         if (tx.recurring_id) {
             if (options?.cancelRecurrence) {
-                await supabase
+                const { error: updateRecError } = await supabaseAdmin
                     .from('recurring_expenses')
-                    .update({ is_active: false })
+                    .update({ is_active: false, updated_at: new Date().toISOString() })
                     .eq('id', tx.recurring_id)
+                    .eq('org_id', profile.org_id)
+
+                if (updateRecError) throw updateRecError
+
+                // Remove o lançamento atual e quaisquer lançamentos futuros já gerados dessa despesa fixa
+                const { error: deleteFutureError } = await supabaseAdmin
+                    .from('financial_transactions')
+                    .delete()
+                    .eq('recurring_id', tx.recurring_id)
+                    .eq('org_id', profile.org_id)
+                    .gte('date', tx.date)
+
+                if (deleteFutureError) throw deleteFutureError
+
+                // Garante remoção exata do registro clicado caso haja diferença de precisão de timestamp
+                const { error: deleteExactError } = await supabaseAdmin
+                    .from('financial_transactions')
+                    .delete()
+                    .eq('id', txId)
+                    .eq('org_id', profile.org_id)
+
+                if (deleteExactError) throw deleteExactError
+
+                revalidatePath('/owner/financeiro')
+                revalidatePath('/owner')
+                return {
+                    success: true,
+                    message: 'Despesa fixa excluída permanentemente! Ela não será mais lançada nos próximos meses.'
+                }
             } else if (options?.skipMonth) {
                 // Previne erro de fuso horário ao extrair o mês da transação
-                // Se a data vier como string "YYYY-MM-DD...", pegamos o prefixo
                 const dateStr = typeof tx.date === 'string' ? tx.date : new Date(tx.date).toISOString()
                 const monthKey = dateStr.substring(0, 7) // Pega "YYYY-MM"
-                
-                const { data: rec } = await supabase
+
+                const { data: rec, error: fetchRecError } = await supabaseAdmin
                     .from('recurring_expenses')
                     .select('skipped_months')
                     .eq('id', tx.recurring_id)
+                    .eq('org_id', profile.org_id)
                     .single()
-                
+
+                if (fetchRecError) throw fetchRecError
+
                 const currentSkipped = rec?.skipped_months || []
                 if (!currentSkipped.includes(monthKey)) {
-                    await supabase
+                    const { error: skipError } = await supabaseAdmin
                         .from('recurring_expenses')
                         .update({ skipped_months: [...currentSkipped, monthKey] })
                         .eq('id', tx.recurring_id)
+                        .eq('org_id', profile.org_id)
+
+                    if (skipError) throw skipError
                 }
             }
         }
 
-        const { error: deleteError } = await supabase
+        const { error: deleteError } = await supabaseAdmin
             .from('financial_transactions')
             .delete()
             .eq('id', txId)
+            .eq('org_id', profile.org_id)
 
         if (deleteError) throw deleteError
 
         revalidatePath('/owner/financeiro')
         revalidatePath('/owner')
-        return { success: true, message: 'Operação realizada com sucesso.' }
+        return {
+            success: true,
+            message: tx.recurring_id && options?.skipMonth
+                ? 'Lançamento deste mês excluído. A despesa fixa continuará ativa para os próximos meses.'
+                : 'Transação excluída com sucesso.'
+        }
     } catch (error) {
         console.error('Erro ao excluir transação:', error)
         return { success: false, message: 'Erro ao processar exclusão.' }
+    }
+}
+
+export async function cancelRecurringExpense(recurringId: string, deleteCurrentMonthTx = true) {
+    const supabase = await createClient()
+
+    try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) return { success: false, message: 'Não autorizado.' }
+
+        const { data: profile } = await supabase
+            .from('profiles')
+            .select('org_id, role')
+            .eq('id', user.id)
+            .single()
+
+        if (!profile?.org_id || !['superadmin', 'admin', 'staff', 'owner'].includes(profile.role)) {
+            return { success: false, message: 'Permissão negada.' }
+        }
+
+        const supabaseAdmin = createAdminClient()
+
+        const { error: updateRecError } = await supabaseAdmin
+            .from('recurring_expenses')
+            .update({ is_active: false, updated_at: new Date().toISOString() })
+            .eq('id', recurringId)
+            .eq('org_id', profile.org_id)
+
+        if (updateRecError) throw updateRecError
+
+        if (deleteCurrentMonthTx) {
+            const spNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }))
+            const year = spNow.getFullYear()
+            const month = spNow.getMonth()
+            const startOfMonth = new Date(year, month, 1, 0, 0, 0).toISOString()
+            const endOfMonth = new Date(year, month + 1, 0, 23, 59, 59, 999).toISOString()
+
+            const { error: deleteCurrentError } = await supabaseAdmin
+                .from('financial_transactions')
+                .delete()
+                .eq('recurring_id', recurringId)
+                .eq('org_id', profile.org_id)
+                .gte('date', startOfMonth)
+                .lte('date', endOfMonth)
+
+            if (deleteCurrentError) throw deleteCurrentError
+        }
+
+        revalidatePath('/owner/financeiro')
+        revalidatePath('/owner')
+        return {
+            success: true,
+            message: deleteCurrentMonthTx
+                ? 'Despesa fixa excluída permanentemente (incluindo o lançamento deste mês).'
+                : 'Despesa fixa cancelada permanentemente para os próximos meses.'
+        }
+    } catch (error) {
+        console.error('Erro ao cancelar despesa fixa:', error)
+        return { success: false, message: 'Erro ao cancelar despesa fixa.' }
     }
 }

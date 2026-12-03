@@ -10,7 +10,8 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { payPetshopSale } from '@/app/actions/petshop'
 import { updatePackagePaymentStatus } from '@/app/actions/package'
-import { addFinancialTransaction, processRecurringExpenses, deleteFinancialTransaction } from '@/app/actions/finance'
+import { addFinancialTransaction, processRecurringExpenses, deleteFinancialTransaction, cancelRecurringExpense } from '@/app/actions/finance'
+import DeleteRecurringExpenseModal from '@/components/DeleteRecurringExpenseModal'
 
 interface MonthlyData {
     month: string
@@ -94,6 +95,10 @@ export default function FinanceiroPage() {
         type: 'variable' as 'variable' | 'fixed'
     })
     const [isSubmitting, setIsSubmitting] = useState(false)
+    const [activeRecurringExpenses, setActiveRecurringExpenses] = useState<any[]>([])
+    const [expenseTab, setExpenseTab] = useState<'period' | 'fixed'>('period')
+    const [recurringDeleteTarget, setRecurringDeleteTarget] = useState<{ mode: 'transaction'; tx: any } | { mode: 'template'; rec: any } | null>(null)
+    const [isDeletingRecurring, setIsDeletingRecurring] = useState(false)
     const [extractSearchTerm, setExtractSearchTerm] = useState('')
     const [pendingTab, setPendingTab] = useState<'realized' | 'forecast' | 'all'>('realized')
     const [pendingSortField, setPendingSortField] = useState<'date' | 'name' | 'amount'>('date')
@@ -157,7 +162,7 @@ export default function FinanceiroPage() {
             prevMonthDate.setMonth(prevMonthDate.getMonth() - 1)
             const fetchStart = prevMonthDate < sixMonthsAgo ? prevMonthDate.toISOString() : chartStart
 
-            const [periodApptsResponse, chartApptsResponse, txsResponse, pendingSalesResponse, pendingPackagesResponse, allPendingApptsResponse, partialTxsResponse] = await Promise.all([
+            const [periodApptsResponse, chartApptsResponse, txsResponse, pendingSalesResponse, pendingPackagesResponse, allPendingApptsResponse, partialTxsResponse, recurringRes] = await Promise.all([
                 supabase
                     .from('appointments')
                     .select(`
@@ -218,7 +223,13 @@ export default function FinanceiroPage() {
                     .select('id, amount, reference_id, description')
                     .eq('org_id', profile.org_id)
                     .eq('type', 'income')
-                    .eq('category', 'Pagamento Parcial')
+                    .eq('category', 'Pagamento Parcial'),
+                supabase
+                    .from('recurring_expenses')
+                    .select('*')
+                    .eq('org_id', profile.org_id)
+                    .eq('is_active', true)
+                    .order('name', { ascending: true })
             ])
 
             if (periodApptsResponse.error) throw periodApptsResponse.error
@@ -235,6 +246,7 @@ export default function FinanceiroPage() {
             const pendingPackages = (pendingPackagesResponse.data || [])
             const allPendingAppts = (allPendingApptsResponse.data || []).filter((a: any) => isBillableAppt(a))
             const partialTxs = partialTxsResponse.data || []
+            setActiveRecurringExpenses(recurringRes.data || [])
 
 
             // --- Process Monthly Chart Data (Last 6 Months) ---
@@ -346,6 +358,7 @@ export default function FinanceiroPage() {
     }, [fetchFinancials])
 
     const handleOpenExtract = (type: 'revenue' | 'expenses' | 'pending') => {
+        setExpenseTab('period')
         setExtractRecords(prev => ({ ...prev, type }))
         setIsExtractModalOpen(true)
     }
@@ -492,31 +505,15 @@ export default function FinanceiroPage() {
         const tx = extractRecords.transactions.find(t => t.id === txId)
         if (!tx) return
 
-        let options = { cancelRecurrence: false, skipMonth: false }
-
         if (tx.recurring_id) {
-            const mode = confirm(
-                'Esta é uma despesa FIXA.\n\n' +
-                'OK - Apenas excluir este mês (pular)\n' +
-                'CANCELAR - Ver mais opções'
-            )
-
-            if (mode) {
-                options.skipMonth = true
-            } else {
-                const stopAll = confirm('Deseja INTERROMPER todas as renovações futuras desta despesa?')
-                if (stopAll) {
-                    options.cancelRecurrence = true
-                } else {
-                    return // Cancelou tudo
-                }
-            }
-        } else {
-            if (!confirm('Tem certeza que deseja excluir esta transação?')) return
+            setRecurringDeleteTarget({ mode: 'transaction', tx })
+            return
         }
 
+        if (!confirm('Tem certeza que deseja excluir esta transação?')) return
+
         try {
-            const res = await deleteFinancialTransaction(txId, options)
+            const res = await deleteFinancialTransaction(txId)
 
             if (res.success) {
                 alert(res.message)
@@ -527,6 +524,45 @@ export default function FinanceiroPage() {
         } catch (error) {
             console.error('Erro ao excluir transação:', error)
             alert('Erro ao excluir transação.')
+        }
+    }
+
+    const handleConfirmPermanentDelete = async (deleteCurrentMonthTx?: boolean) => {
+        if (!recurringDeleteTarget) return
+        setIsDeletingRecurring(true)
+        try {
+            const res = recurringDeleteTarget.mode === 'transaction'
+                ? await deleteFinancialTransaction(recurringDeleteTarget.tx.id, { cancelRecurrence: true })
+                : await cancelRecurringExpense(recurringDeleteTarget.rec.id, deleteCurrentMonthTx ?? true)
+
+            setRecurringDeleteTarget(null)
+            alert(res.message)
+            if (res.success) {
+                fetchFinancials()
+            }
+        } catch (error) {
+            console.error('Erro ao excluir despesa fixa:', error)
+            alert('Erro ao excluir despesa fixa.')
+        } finally {
+            setIsDeletingRecurring(false)
+        }
+    }
+
+    const handleConfirmSkipMonth = async () => {
+        if (!recurringDeleteTarget || recurringDeleteTarget.mode !== 'transaction') return
+        setIsDeletingRecurring(true)
+        try {
+            const res = await deleteFinancialTransaction(recurringDeleteTarget.tx.id, { skipMonth: true })
+            setRecurringDeleteTarget(null)
+            alert(res.message)
+            if (res.success) {
+                fetchFinancials()
+            }
+        } catch (error) {
+            console.error('Erro ao pular mês da despesa fixa:', error)
+            alert('Erro ao excluir lançamento deste mês.')
+        } finally {
+            setIsDeletingRecurring(false)
         }
     }
 
@@ -1269,6 +1305,52 @@ export default function FinanceiroPage() {
                             </div>
                         </div>
 
+                        {extractRecords.type === 'expenses' && (
+                            <div style={{
+                                display: 'flex',
+                                gap: '0.5rem',
+                                flexWrap: 'wrap',
+                                marginBottom: '1rem',
+                                background: 'rgba(255,255,255,0.03)',
+                                padding: '0.6rem 0.75rem',
+                                borderRadius: '10px',
+                                border: '1px solid rgba(255,255,255,0.08)'
+                            }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setExpenseTab('period')}
+                                    style={{
+                                        padding: '0.45rem 0.9rem',
+                                        borderRadius: '6px',
+                                        border: 'none',
+                                        cursor: 'pointer',
+                                        fontSize: '0.85rem',
+                                        fontWeight: 600,
+                                        background: expenseTab === 'period' ? '#ef4444' : 'rgba(255,255,255,0.08)',
+                                        color: 'white'
+                                    }}
+                                >
+                                    📋 Lançamentos do Período
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setExpenseTab('fixed')}
+                                    style={{
+                                        padding: '0.45rem 0.9rem',
+                                        borderRadius: '6px',
+                                        border: 'none',
+                                        cursor: 'pointer',
+                                        fontSize: '0.85rem',
+                                        fontWeight: 600,
+                                        background: expenseTab === 'fixed' ? '#e67e22' : 'rgba(255,255,255,0.08)',
+                                        color: 'white'
+                                    }}
+                                >
+                                    🔁 Despesas Fixas Ativas ({activeRecurringExpenses.length})
+                                </button>
+                            </div>
+                        )}
+
                         {extractRecords.type === 'pending' && (
                             <div style={{
                                 display: 'flex',
@@ -1567,7 +1649,7 @@ export default function FinanceiroPage() {
 
     return (
         <>
-            {!isEmpty && (
+            {!isEmpty && !(extractRecords.type === 'expenses' && expenseTab === 'fixed') && (
                 <div style={{ padding: '0.8rem 1rem', background: 'rgba(255,255,255,0.05)', borderRadius: '8px', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                         <strong>{extractRecords.type === 'pending' ? 'Total em Exibição:' : 'Total Filtrado:'}</strong>
@@ -1763,7 +1845,7 @@ export default function FinanceiroPage() {
             })()}
 
             {/* Renderização de despesas - ORDENADO POR DATA CRESCENTE */}
-            {extractRecords.type === 'expenses' && (() => {
+            {extractRecords.type === 'expenses' && expenseTab === 'period' && (() => {
                 const sortedExpenses = [...filteredTxs].sort((a, b) => {
                     const timeDiff = getTimeFromDate(a.date) - getTimeFromDate(b.date)
                     if (timeDiff !== 0) return timeDiff
@@ -1773,9 +1855,22 @@ export default function FinanceiroPage() {
                 return sortedExpenses.map(tx => (
                     <div key={tx.id} className={styles.extractItem}>
                         <div className={styles.extractInfo}>
-                            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'baseline', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
                                 <strong>{tx.name || tx.category}</strong>
                                 <span style={{ fontSize: '0.75rem', opacity: 0.7 }}>({tx.category})</span>
+                                {tx.recurring_id && (
+                                    <span style={{
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        padding: '0.12rem 0.45rem',
+                                        borderRadius: '999px',
+                                        background: 'rgba(230, 126, 34, 0.2)',
+                                        color: '#f5b041',
+                                        border: '1px solid rgba(230, 126, 34, 0.45)'
+                                    }}>
+                                        🔁 Fixa
+                                    </span>
+                                )}
                             </div>
                             {tx.description && <span>{tx.description}</span>}
                             <span>{formatDateBR(tx.date)}</span>
@@ -1795,7 +1890,59 @@ export default function FinanceiroPage() {
                 ))
             })()}
 
-            {isEmpty && (
+            {extractRecords.type === 'expenses' && expenseTab === 'fixed' && (() => {
+                const search = extractSearchTerm.trim().toLowerCase()
+                const filteredRecurring = activeRecurringExpenses.filter(rec => {
+                    if (!search) return true
+                    return (rec.name || '').toLowerCase().includes(search) ||
+                        (rec.category || '').toLowerCase().includes(search) ||
+                        (rec.description || '').toLowerCase().includes(search)
+                })
+
+                if (filteredRecurring.length === 0) {
+                    return <p className={styles.emptyExtract}>Nenhuma despesa fixa ativa encontrada.</p>
+                }
+
+                return filteredRecurring.map(rec => {
+                    const billingDay = rec.start_date ? new Date(rec.start_date).getDate() : 1
+                    return (
+                        <div key={rec.id} className={styles.extractItem}>
+                            <div className={styles.extractInfo}>
+                                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                                    <strong>{rec.name || rec.category}</strong>
+                                    <span style={{
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        padding: '0.12rem 0.45rem',
+                                        borderRadius: '999px',
+                                        background: 'rgba(230, 126, 34, 0.2)',
+                                        color: '#f5b041',
+                                        border: '1px solid rgba(230, 126, 34, 0.45)'
+                                    }}>
+                                        🔁 Fixa
+                                    </span>
+                                    <span style={{ fontSize: '0.75rem', opacity: 0.7 }}>({rec.category})</span>
+                                </div>
+                                {rec.description && <span>{rec.description}</span>}
+                                <span>Todo dia {billingDay}</span>
+                            </div>
+                            <div className={styles.extractActions}>
+                                <span className={`${styles.extractAmount} ${styles.negativeValue}`}>
+                                    {formatCurrency(rec.amount)}
+                                </span>
+                                <button
+                                    className={styles.deleteBtn}
+                                    onClick={() => setRecurringDeleteTarget({ mode: 'template', rec })}
+                                >
+                                    Excluir Permanente
+                                </button>
+                            </div>
+                        </div>
+                    )
+                })
+            })()}
+
+            {isEmpty && !(extractRecords.type === 'expenses' && expenseTab === 'fixed') && (
                 <p className={styles.emptyExtract}>Nenhum registro encontrado para este termo/período/categoria.</p>
             )}
         </>
@@ -2004,6 +2151,40 @@ export default function FinanceiroPage() {
             </div>
 
             {/* Quick Stats - Removed fake stats */}
+            <DeleteRecurringExpenseModal
+                isOpen={recurringDeleteTarget !== null}
+                mode={recurringDeleteTarget?.mode || 'transaction'}
+                expenseName={
+                    recurringDeleteTarget?.mode === 'transaction'
+                        ? (recurringDeleteTarget.tx.name || recurringDeleteTarget.tx.category || 'Despesa Fixa')
+                        : (recurringDeleteTarget?.rec.name || recurringDeleteTarget?.rec.category || 'Despesa Fixa')
+                }
+                expenseCategory={
+                    recurringDeleteTarget?.mode === 'transaction'
+                        ? recurringDeleteTarget.tx.category
+                        : recurringDeleteTarget?.rec.category
+                }
+                expenseAmount={
+                    recurringDeleteTarget?.mode === 'transaction'
+                        ? Number(recurringDeleteTarget.tx.amount || 0)
+                        : recurringDeleteTarget
+                            ? Number(recurringDeleteTarget.rec.amount || 0)
+                            : undefined
+                }
+                expenseDateLabel={
+                    recurringDeleteTarget?.mode === 'transaction'
+                        ? `Lançamento: ${formatDateBR(recurringDeleteTarget.tx.date)}`
+                        : recurringDeleteTarget
+                            ? `Recorrência: Todo dia ${recurringDeleteTarget.rec.start_date ? new Date(recurringDeleteTarget.rec.start_date).getDate() : 1}`
+                            : undefined
+                }
+                isDeleting={isDeletingRecurring}
+                onClose={() => setRecurringDeleteTarget(null)}
+                onConfirmPermanent={handleConfirmPermanentDelete}
+                onConfirmSkipMonth={
+                    recurringDeleteTarget?.mode === 'transaction' ? handleConfirmSkipMonth : undefined
+                }
+            />
         </div >
     )
 }
